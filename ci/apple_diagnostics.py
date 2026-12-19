@@ -32,7 +32,7 @@ ISSUES = {
     "runner": r"test runner|failed to load|testhost|lost connection|early unexpected",
     "timeout": r"timed out|timeout",
     "signing": r"codesign|provisioning profile|code signing|signing certificate",
-    "link": r"linker command|undefined symbols|ld: ",
+    "link": r"linker command|undefined symbols|\bld: ",
     "module": r"no such module|could not build module|missing required module",
     "dependency": r"unable to resolve|could not resolve|package resolution",
     "isolation": r"actor.isolated|sendable|concurrency",
@@ -41,6 +41,90 @@ ISSUES = {
     "space": r"no space left|out of space",
     "compiler": r"compile.*failed|build failed|failed to build",
 }
+# Build output may contain arbitrary paths, arguments and symbol names.
+# Classify a failing command and known causes, never emit its text.
+BUILD_SIGNALS = {
+    "cancelled-before-tests": r"testing cancelled because the build failed|testing canceled because the build failed",
+    "build-failed": r"\*\* (?:TEST )?BUILD FAILED|^The following build commands failed",
+    "app-entry": r"entry point|main executable|entry symbol",
+    "link-error": r"^ld: (?!warning)|linker command failed",
+    "undefined": r"undefined symbols?|symbols? not found|undefined reference",
+    "duplicate": r"duplicate symbols?|multiple definition",
+    "referenced": r"referenced from|referenced by",
+    "main-entry": r"""['"\s]_main['",\s]|^_main\b|entry point .*main""",
+    "debug-entry": r"debug_main_executable_dylib_entry_point|__debug_main|__debug_blank_executor",
+    "implicit-link": r"could not parse or use implicit|auto-linked",
+    "object-format": r"malformed|not a mach-o|unknown file type|built for newer",
+    "missing-search-path": r"search path .*not found",
+    "permission": r"operation not permitted|permission denied",
+    "invalid-flag": r"unknown (?:option|argument)|unrecognized command line|unsupported option",
+    "missing-file": r"could not open|can't open|could not find or use|unable to find|cannot open",
+    "unsupported": r"unsupported|invalid value",
+    "build-cycle": r"cycle inside|cycle in dependencies",
+    "nonzero-command": r"command failed with exit code",
+    "no-architecture": r"no architecture|no architectures|does not contain architecture",
+    "missing-framework": r"framework.*not found|could not find.*framework",
+    "missing-library": r"library.*not found|could not find.*library",
+    "disallowed-link": r"cannot link directly|not an allowed client",
+    "incompatible-platform": r"building for .*but linking|incompatible architecture|different platform",
+    "missing-input": r"input file cannot be found|no such file|file not found",
+    "duplicate-output": r"multiple commands produce|duplicate output",
+    "module-failed": r"failed to emit module|no such module|could not build module",
+    "signing-required": r"requires a development team|requires a provisioning profile|code ?sign.*failed",
+    "swift-compile": r"SwiftCompile.*failed|emit-module command failed|SwiftDriver.*failed",
+    "product-missing": r"test host|no target|could not find.*product|missing.*executable",
+    "storage": r"no space left|out of space",
+    "compiler-error": r"\berror:|fatal error:|^Command .* failed",
+}
+BUILD_TERMS = (
+    "LifeWizardUITests", "LifeWizard-App", "LifeWizardApp", "LifeWizard", "ConversationUITests",
+    "XCTestSwiftSupport", "XCTest", "XCUIApplication", "XCTestCase", "Testing", "XCTAutomationSupport",
+    "SwiftUI", "SwiftUICore", "Foundation", "FoundationModels", "SwiftData", "UIKit",
+    "Cmlx", "MLX", "MLXLLM", "MLXLMCommon", "Tokenizers", "Metal", "MetalKit", "Accelerate",
+    "swiftCompatibility", "swiftCore", "swift_Concurrency", "swift_FORCE_LOAD", "libc++",
+    "libSystem", "SwiftSyntax", "AppIcon", "Assets.car", "Info.plist", "arm64", "x86_64",
+    "debug.dylib", "debug_main_executable_dylib_entry_point", "main", "mh_execute_header",
+    "swiftObservation", "swiftCompatibilityConcurrency",
+    "CoreAudioTypes", "CoreFoundation", "XCTestCore", "XCTRunner", "XCTestSupport",
+    "XCUIAutomation", "os_log", "CoreML", "MetalPerformanceShaders",
+    "AppKit", "SwiftOnoneSupport", "swiftXPC", "CoreGraphics", "AudioToolbox", "SwiftTesting",
+    "XCTestBundlePath", "iphonesimulator", "iphoneos", "xctest", "libswift", "AppIntents",
+)
+COMMANDS = ("Ld", "SwiftCompile", "SwiftDriver", "SwiftEmitModule", "CompileSwift", "CompileC",
+            "CompileMetalFile", "MetalLink", "CompileAssetCatalogVariant", "Copy", "CodeSign",
+            "ProcessInfoPlistFile", "Validate", "ExtractAppIntentsMetadata", "PhaseScriptExecution")
+TARGETS = {"LifeWizard-App", "LifeWizardUITests", "LifeWizard", "Cmlx", "MLX", "mlx-swift_Cmlx"}
+
+
+def build_signals(lines):
+    # Only attribute commands listed by Xcode in the failed-command section.
+    failed_commands = False
+    rows = {}
+    commands = {}
+    for line in lines:
+        if len(line) > 16384:
+            continue
+        if line.startswith("The following build commands failed"):
+            failed_commands = True
+        if failed_commands and line.partition(" ")[0] in COMMANDS:
+            target = next((t for t in TARGETS if f"in target '{t}'" in line), "unknown")
+            commands["command", line.partition(" ")[0], target] = None
+        if re.search(r": (?:warning|note):", line) and not re.search(r"auto-linked|implicit file", line):
+            continue
+        for signal, pattern in BUILD_SIGNALS.items():
+            if not re.search(pattern, line, re.I):
+                continue
+            terms = [term for term in BUILD_TERMS if term in line]
+            # Match the entry point precisely, not paths or identifiers containing "main".
+            if "main" in terms and not re.search(r'(?<!\w)_?main\b', line):
+                terms.remove("main")
+            for term in terms[:6] or ["-"]:
+                rows["build", signal, term] = None
+    # Prefer a specific diagnostic to repeated secondary warnings.
+    low = {"implicit-link", "missing-file", "no-architecture", "compiler-error"}
+    return [*list(commands)[:5], *sorted(rows, key=lambda row: row[1] in low)[:31]]
+
+
 UI_LABELS = {"Conversation", "Task request", "Send request", "All Tasks", "Actions for Buy milk",
              "Open task conversation", "Current task details", "Buy milk", "Send", "Current task",
              "More", "Settings", "Submission Details", "Done"}
@@ -73,6 +157,8 @@ def render(kind, rows, files):
                  IDENTITY, PHASES),
         "case": (set(xcresult.SUITES[kind]), set(OUTCOMES.values()) | {"unknown", "conflict"}),
         "log-case": (set(xcresult.SUITES[kind]), {"passed", "failed", "skipped", "started"}),
+        "command": (set(COMMANDS), TARGETS | {"unknown"}),
+        "build": (set(BUILD_SIGNALS), set(BUILD_TERMS) | {"-"}),
         "issue": (set(files) | {"unknown"}, range(100000), set(ISSUES) | {"other"},
                   UI_LABELS | {"-"}),
         "ui-step": ({"tap", "wait", "find", "type", "swipe"}, UI_LABELS),
@@ -92,7 +178,7 @@ def render(kind, rows, files):
             raise ValueError("invalid source line")
         lines.append("LW_APPLE " + json.dumps([tag, *values], ensure_ascii=True))
     report = "\n".join(lines)
-    if len(lines) > 160 or len(report) > 24000 or not re.fullmatch(r'[\w \[\].,/"\n-]+', report, re.ASCII):
+    if len(lines) > 160 or len(report) > 24000 or not re.fullmatch(r'[\w \[\].,/"+\n-]+', report, re.ASCII):
         raise ValueError("unsafe report")
     return report
 
@@ -182,6 +268,8 @@ def protection(line):
     def level(text):
         if text.startswith("error"):
             return "error"
+        # URLFileProtection and FileProtectionType use different raw constants.
+        text = text.replace("NSURLFileProtection", "NSFileProtection")
         for pattern, value in CLASSES.items():
             if re.search(r"\b" + pattern + r"\b", text):
                 return value
@@ -284,12 +372,14 @@ def collect(kind, root, files, reports, console):
         if re.search(r"\*\* (?:TEST )?BUILD FAILED|build failed|compilation failed|"
                      r"SwiftCompile.*failed|\.swift:\d+:\d+: (?:fatal )?error:|^ld: |^clang: error:", line, re.I):
             compile_failure = True
-        if not (match or re.search(r"\berror:|failed|failure|XCTAssert|unfulfilled|crashed|timed out", line, re.I)):
+        if not (re.search(r"\berror:|failed|failure|XCTAssert|unfulfilled|crashed|timed out", line, re.I)
+                or (match and file in ("P0FileProtectionObservationTests.swift", "ConversationUITests.swift"))):
             continue
         code = next((tag for tag, pattern in ISSUES.items() if re.search(pattern, line, re.I)), "other")
         if (number or code != "other" or "error:" in line) and len(issues) < 20:
             issues["issue", file, number, code, label] = None
-    return compile_failure, cancelled_build, [*events, *issues, *list(observations)[:40], *actions[-8:]]
+    build = build_signals(lines()) if compile_failure else []
+    return compile_failure, cancelled_build, [*build, *events, *issues, *list(observations)[:40], *actions[-8:]]
 
 
 def diagnose(kind, root, device, status, inputs):
@@ -328,8 +418,10 @@ def diagnose(kind, root, device, status, inputs):
         phase = "test-execution"
     elif compiler:
         phase = "compilation"
-        if (cancelled_build and not any(row[0] == "log-case" for row in diagnostics)
-                and identity == "unavailable" and not (summary or {}).get("totalTestCount")):
+        no_launch = cancelled_build or any(row[0] == "command" for row in diagnostics)
+        if (no_launch and not any(row[0] == "log-case" for row in diagnostics)
+                and not (summary or {}).get("totalTestCount")
+                and all(result == "unknown" for result in outcomes.values())):
             outcomes = dict.fromkeys(outcomes, "unexecuted")
     else:
         phase = "execution-or-build-unresolved"

@@ -1,7 +1,7 @@
 name: Apple diagnostics for the review branch
 on:
   pull_request:
-    types: [opened]
+    types: [synchronize]
     branches: [main]
 
 permissions:
@@ -15,6 +15,7 @@ jobs:
       github.event.repository.private == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.head_ref == 'fix/apple-ci-diagnostics' &&
+      github.event.before == 'e330d5ad0e1ab46f89267a2ce27d5109fb7b5d58' &&
       github.event.pull_request.base.sha == '4662252c3e21ee3a07f4df348f2f8169c236b95c'
     strategy:
       fail-fast: false

@@ -266,6 +266,35 @@ xcodebuild test """ + tail
         self.log.write_text("ConversationUITests.swift:10:1: warning: noisy\n" * 100)
         self.assertIn('"ConversationUITests.swift", 42', self.run_job(65).stdout)
 
+    def test_distinct_foundation_url_and_attribute_names(self):
+        label = "label=explicit-no-protection-atomic-replace basename=explicit-none.bin"
+        for name, expected in diag.CLASSES.items():
+            url = name.replace("NSFileProtection", "NSURLFileProtection")
+            rows = list(diag.protection(f'LW_PROTECTION_ASSERT {label} actual=Optional(URLFileProtection('
+                                        f'rawValue: "{url}")) expected=NSURLFileProtectionNone'))
+            self.assertEqual(rows[0][-2:], (expected, "none"))
+
+    def test_failed_link_has_a_target_but_no_private_symbols(self):
+        self.log.write_text(
+            f'Ld /Users/{PRIVATE}/good normal (in target \'LifeWizardUITests\' from project \'LifeWizard\')\n'
+            'ld: Undefined symbols for architecture arm64:\n'
+            f'  "_main", referenced from: {PRIVATE}\n'
+            f'  "_{PRIVATE}", referenced from: {PRIVATE}\n'
+            'clang: error: linker command failed with exit code 1\n'
+            'Testing cancelled because the build failed.\nThe following build commands failed:\n'
+            f'   Ld /Users/{PRIVATE}/bad normal (in target \'LifeWizard-App\' from project \'LifeWizard\')\n')
+        self.write({"totalTestCount": 0}, {"testNodes": []})
+        output = self.run_job(65).stdout
+        self.assertIn('"command", "Ld", "LifeWizard-App"', output)
+        self.assertNotIn('"command", "Ld", "LifeWizardUITests"', output)
+        self.assertIn('"build", "undefined", "arm64"', output)
+        self.assertIn('"build", "main-entry", "main"', output)
+        self.assertEqual(output.count('"unexecuted"'), 2)
+
+    def test_build_prefix_is_not_a_linker_error(self):
+        self.log.write_text('build: error: cannot find a required input\n')
+        self.assertNotIn('"link"', self.run_job(65).stdout)
+
     def test_bounded_output(self):
         self.log.write_text((f"/Users/{PRIVATE}/ConversationUITests.swift:25: error: bad\n"
                              f"{PRIVATE}@example.invalid\n") * 1000)
