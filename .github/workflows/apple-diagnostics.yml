@@ -1,0 +1,39 @@
+name: Apple diagnostics for the review branch
+on:
+  pull_request:
+    types: [opened]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# This one-time investigation cannot qualify or export a device application.
+jobs:
+  observe:
+    if: >-
+      github.repository == 'SmithSoftwareDev/LifeWizard_iOS' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'fix/apple-ci-diagnostics' &&
+      github.event.pull_request.base.sha == '4662252c3e21ee3a07f4df348f2f8169c236b95c'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: ui
+            minutes: 45
+          - kind: protection
+            minutes: 40
+    runs-on: macos-15
+    timeout-minutes: ${{ matrix.minutes }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check diagnostic fixtures before processing native results
+        run: python3 -B ci/test_apple_diagnostics.py > "$RUNNER_TEMP/diagnostic-tests.log" 2>&1
+      - name: Run required tests with sanitized diagnostics
+        run: bash ci/apple.sh "${{ matrix.kind }}"

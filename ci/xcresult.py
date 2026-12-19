@@ -11,9 +11,7 @@ def require(condition, message):
     if not condition:
         raise ValueError(message)
 
-def validate(kind, summary, tree, destination):
-    methods = SUITES[kind]
-    bundle = "LifeWizardUITests" if kind == "ui" else "LifeWizardTests"
+def check_destination(kind, summary, tree, destination):
     row, = summary["devicesAndConfigurations"]
     device, = tree["devices"]
     config, = tree["testPlanConfigurations"]
@@ -25,6 +23,32 @@ def validate(kind, summary, tree, destination):
         else:
             require(actual["platform"] == "iOS Simulator" and destination and
                     actual["deviceId"].lower() == destination.lower(), "Wrong Simulator")
+    return row
+
+
+def case_identity(kind, node, parents):
+    # Reuse exactly the same identity checks for failed and skipped leaves.
+    bundle = "LifeWizardUITests" if kind == "ui" else "LifeWizardTests"
+    require(len(parents) == 3 and parents[1]["name"] == bundle, "Wrong test bundle")
+    suite = parents[-1]["name"]
+    match = re.fullmatch(r"(test\w+)(?:\(\))?", node["name"])
+    require(match, "Invalid case name")
+    method = suite + "/" + match[1]
+    require(node["nodeIdentifier"].removesuffix("()") == method, "Conflicting identifier")
+    url = node["nodeIdentifierURL"].removesuffix("()")
+    require(url.startswith("test://com.apple.xcode/") and
+            url.endswith("/" + bundle + "/" + method), "Conflicting identifier URL")
+    for index in (1, 2):
+        group = parents[index]
+        if "nodeIdentifierURL" in group:
+            require(group["nodeIdentifierURL"] == url.rsplit("/", 3-index)[0],
+                    "Conflicting group URL")
+    return method
+
+
+def validate(kind, summary, tree, destination):
+    methods = SUITES[kind]
+    row = check_destination(kind, summary, tree, destination)
     require(summary["result"] == "Passed" and summary["testFailures"] == [] and
             summary["totalTestCount"] == len(methods), "Incomplete or failed test run")
     for record in (row, summary):
@@ -36,21 +60,9 @@ def validate(kind, summary, tree, destination):
         kind_name = node["nodeType"]
         require(node.get("result") in (None, "Passed"), "Failed test group or case")
         if kind_name == "Test Case":
-            require(len(parents) == 3 and parents[1]["name"] == bundle, "Wrong test bundle")
-            suite = parents[-1]["name"]
-            match = re.fullmatch(r"(test\w+)(?:\(\))?", node["name"])
-            require(match and node["result"] == "Passed" and not node.get("children"),
+            method = case_identity(kind, node, parents)
+            require(node["result"] == "Passed" and not node.get("children"),
                     "Case did not pass exactly once")
-            method = suite + "/" + match[1]
-            require(node["nodeIdentifier"].removesuffix("()") == method, "Conflicting identifier")
-            url = node["nodeIdentifierURL"].removesuffix("()")
-            require(url.startswith("test://com.apple.xcode/") and
-                    url.endswith("/" + bundle + "/" + method), "Conflicting identifier URL")
-            for index in (1, 2):
-                group = parents[index]
-                if "nodeIdentifierURL" in group:
-                    require(group["nodeIdentifierURL"] == url.rsplit("/", 3-index)[0],
-                            "Conflicting group URL")
             actual_methods.append(method)
             return
         expected = ({"Test Plan"}, {"UI test bundle"} if kind == "ui" else {"Unit test bundle"},
@@ -63,7 +75,7 @@ def validate(kind, summary, tree, destination):
     visit(plan)
     require(Counter(actual_methods) == Counter(methods) and len(set(methods)) == len(methods),
             "Missing, unexpected or duplicate methods")
-    print(f"{kind} passed {len(methods)} required methods on the expected destination")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -79,3 +91,4 @@ if __name__ == "__main__":
         def read(suffix):
             return json.loads((args.directory / (args.kind + "-" + suffix + ".json")).read_text())
         validate(args.kind, read("summary"), read("tests"), args.destination)
+        print(f"{args.kind} passed {len(SUITES[args.kind])} required methods on the expected destination")
