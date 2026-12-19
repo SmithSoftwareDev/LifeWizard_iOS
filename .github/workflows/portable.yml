@@ -23,6 +23,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Provide Python for portable test discovery and verification
+        run: |
+          set -euo pipefail
+          if ! command -v python3 >/dev/null 2>&1; then
+            apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update
+            DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends python3
+          fi
+          python3 -c 'import collections, pathlib, re, secrets, subprocess, sys; sys.exit(0 if sys.version_info >= (3, 9) else "Python 3.9+ required")'
       - name: Check revision and host tools
         run: |
           set -euo pipefail
