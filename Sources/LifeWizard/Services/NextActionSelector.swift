@@ -1,0 +1,163 @@
+import Foundation
+
+enum NextActionSelection: Equatable {
+    case task(LifeTask, explanation: String)
+    case noConfidentMatch(String)
+}
+
+/// Shared eligibility policy for recommendations and focus recovery. Ranking
+/// never changes this result, so a focused task cannot bypass its schedule,
+/// dependencies, or known capacity constraints.
+enum TaskEligibility: Equatable {
+    case eligible
+    case notActionable(TaskStatus)
+    case blocked([TaskDependencyBlocker])
+    case futureScheduled(Date)
+    case capacityIncompatible
+}
+
+struct TaskEligibilityPolicy {
+    func assess(_ task: LifeTask, in tasks: [LifeTask], context: CapacityContext, now: Date) -> TaskEligibility {
+        assess(task, in: TaskGraph(tasks: tasks), context: context, now: now)
+    }
+
+    func assess(_ task: LifeTask, in graph: TaskGraph, context: CapacityContext, now: Date) -> TaskEligibility {
+        if !task.status.isOpen || task.status == .waiting { return .notActionable(task.status) }
+        let blockers = graph.blockers(for: task)
+        if !blockers.isEmpty { return .blocked(blockers) }
+        if let scheduledStart = task.scheduledStart, scheduledStart > now { return .futureScheduled(scheduledStart) }
+        if context.leavingHomePermitted == false, task.requiresLeavingHome != false { return .capacityIncompatible }
+        if context.interactionPermitted == false, task.requiresInteraction != false { return .capacityIncompatible }
+        if let availableMinutes = context.availableMinutes,
+           task.estimatedDurationMinutes == nil || task.estimatedDurationMinutes! > availableMinutes { return .capacityIncompatible }
+        if let physicalEnergy = context.physicalEnergy,
+           task.physicalEffort == nil || task.physicalEffort!.rank > physicalEnergy.rank { return .capacityIncompatible }
+        if let mentalCapacity = context.mentalCapacity,
+           task.mentalEffort == nil || task.mentalEffort!.rank > mentalCapacity.rank { return .capacityIncompatible }
+        if context.interruptionLikely == true, task.isInterruptible != true { return .capacityIncompatible }
+        return .eligible
+    }
+}
+
+struct NextActionSelector {
+    func select(
+        from tasks: [LifeTask],
+        using context: CapacityContext,
+        now: Date = Date(),
+        excluding excludedTaskIDs: Set<UUID> = []
+    ) -> NextActionSelection {
+        if context.isPaused {
+            return .noConfidentMatch("Recommendations are paused. Say Continue when you want a suggestion.")
+        }
+        let graph = TaskGraph(tasks: tasks)
+        let actionable = tasks.filter { task in
+            task.status != .completed && task.status != .cancelled && task.status != .waiting
+        }
+        guard !actionable.isEmpty else {
+            return .noConfidentMatch("There are no actionable open tasks to suggest.")
+        }
+
+        let policy = TaskEligibilityPolicy()
+        let dependencyEligible = actionable.filter { !graph.hasUnresolvedDependencies($0) }
+        // Keep the pre-Skip eligibility set separate from the replacement
+        // pool. A skipped child is still an eligible child of its project, so
+        // skipping it must not promote the project container as a substitute.
+        let eligibleBeforeExclusion = actionable.filter {
+            $0.organization != .later &&
+                policy.assess($0, in: graph, context: context, now: now) == .eligible
+        }
+        let eligible = eligibleBeforeExclusion.filter { !excludedTaskIDs.contains($0.id) }
+        guard !eligible.isEmpty else {
+            if !actionable.isEmpty, dependencyEligible.isEmpty {
+                return .noConfidentMatch("Open tasks are blocked by incomplete or missing prerequisites.")
+            }
+            return .noConfidentMatch(noMatchMessage(for: context))
+        }
+
+        let eligibleChildIDs = Set(eligibleBeforeExclusion.map(\.id))
+        let candidates = eligible.filter { task in
+            !(graph.isProjectContainer(task) && graph.children(of: task.id).contains { eligibleChildIDs.contains($0.id) })
+        }
+        guard !candidates.isEmpty else {
+            return .noConfidentMatch(noMatchMessage(for: context))
+        }
+
+        let selected = candidates.sorted { precedes($0, $1, using: context, now: now) }.first!
+
+        return .task(selected, explanation: explanation(for: selected, context: context, now: now, graph: graph))
+    }
+
+    /// Read-only planning seam. Shares the production eligibility policy and
+    /// suppresses project containers using the complete pre-exclusion pool.
+    func planningCandidates(from tasks: [LifeTask], using context: CapacityContext, now: Date) -> [LifeTask] {
+        guard !context.isPaused else { return [] }
+        let graph = TaskGraph(tasks: tasks)
+        let policy = TaskEligibilityPolicy()
+        let eligible = tasks.filter {
+            $0.organization != .later && policy.assess($0, in: graph, context: context, now: now) == .eligible
+        }
+        let ids = Set(eligible.map(\.id))
+        return eligible.filter {
+            !(graph.isProjectContainer($0) && graph.children(of: $0.id).contains { ids.contains($0.id) })
+        }
+    }
+
+    func precedes(_ lhs: LifeTask, _ rhs: LifeTask, using context: CapacityContext, now: Date) -> Bool {
+            guard lhs.id != rhs.id else { return false }
+            let leftUrgency = urgencyRank(for: lhs, now: now)
+            let rightUrgency = urgencyRank(for: rhs, now: now)
+            if leftUrgency != rightUrgency { return leftUrgency < rightUrgency }
+            if lhs.organization != rhs.organization {
+                return lhs.organization == .now
+            }
+            if lhs.priority.sortOrder != rhs.priority.sortOrder {
+                return lhs.priority.sortOrder < rhs.priority.sortOrder
+            }
+            let leftDue = lhs.dueDate ?? .distantFuture
+            let rightDue = rhs.dueDate ?? .distantFuture
+            if leftDue != rightDue { return leftDue < rightDue }
+            if context.focusedTaskID != nil, lhs.id == context.focusedTaskID || rhs.id == context.focusedTaskID {
+                return lhs.id == context.focusedTaskID
+            }
+            if context.interruptionLikely == true, lhs.isInterruptible != rhs.isInterruptible {
+                return lhs.isInterruptible == true
+            }
+            if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
+            return TaskOrdering.titleThenID(lhs, rhs)
+    }
+
+    private func urgencyRank(for task: LifeTask, now: Date) -> Int {
+        if let dueDate = task.dueDate, dueDate <= now { return 0 }
+        if task.priority == .urgent { return 1 }
+        if task.dueDate != nil { return 2 }
+        return 3
+    }
+
+    private func noMatchMessage(for context: CapacityContext) -> String {
+        var missing: [String] = []
+        if context.availableMinutes != nil { missing.append("estimated duration") }
+        if context.physicalEnergy != nil { missing.append("physical effort") }
+        if context.mentalCapacity != nil { missing.append("mental effort") }
+        if context.leavingHomePermitted == false { missing.append("whether a task can be done at home") }
+        if context.interactionPermitted == false { missing.append("whether a task requires interaction") }
+        if context.interruptionLikely == true { missing.append("whether a task is interruptible") }
+        if missing.isEmpty {
+            return "I couldn’t identify a confident next task from the current task state."
+        }
+        return "I couldn’t verify a task that fits the current constraints. Add \(missing.joined(separator: ", ")) to a task, or relax a constraint."
+    }
+
+    private func explanation(for task: LifeTask, context: CapacityContext, now: Date, graph: TaskGraph) -> String {
+        var reasons: [String] = []
+        if task.priority == .urgent { reasons.append("it is urgent") }
+        else if let dueDate = task.dueDate, dueDate <= now { reasons.append("its deadline has passed") }
+        else if task.dueDate != nil { reasons.append("it has a deadline") }
+        if task.organization == .now { reasons.append("it is in Now") }
+        if task.priority == .high { reasons.append("it has high priority") }
+        if context.interruptionLikely == true, task.isInterruptible == true { reasons.append("it is interruptible") }
+        if context.focusedTaskID == task.id { reasons.append("you explicitly focused it") }
+        if graph.children(of: task.id).isEmpty == false { reasons.append("its subtasks are not currently eligible") }
+        if reasons.isEmpty { reasons.append("it is an eligible open task") }
+        return "Suggested \(task.title) because \(reasons.joined(separator: " and "))."
+    }
+}

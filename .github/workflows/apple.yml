@@ -1,0 +1,79 @@
+name: Apple validation and optional unsigned export
+on:
+  workflow_dispatch:
+    inputs:
+      export_ipa:
+        description: Export a public unsigned test IPA after functional gates pass
+        type: boolean
+        required: true
+        default: false
+      observe_protection:
+        description: Run the independent Simulator file protection observation
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+
+jobs:
+  portable:
+    if: github.event.repository.private == false
+    uses: ./.github/workflows/portable.yml
+  functional:
+    needs: portable
+    name: Apple / ${{ matrix.kind }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [mac, sim, ui]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run required tests and inspect XCTest results
+        run: bash ci/apple.sh "${{ matrix.kind }}"
+  protection:
+    if: inputs.observe_protection && github.event.repository.private == false
+    needs: portable
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Synthetic Simulator observation only
+        run: bash ci/apple.sh protection
+  unsigned:
+    if: >-
+      ${{ !cancelled() && inputs.export_ipa && github.ref == 'refs/heads/main' &&
+          needs.functional.result == 'success' &&
+          (!inputs.observe_protection || needs.protection.result == 'success') }}
+    needs: [functional, protection]
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Build and verify the unsigned device application
+        run: bash ci/apple.sh export
+      - name: Retain verified output and distribution notices
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: LifeWizard-unsigned-${{ github.sha }}
+          path: ${{ runner.temp }}/unsigned/
+          retention-days: 7
+          if-no-files-found: error

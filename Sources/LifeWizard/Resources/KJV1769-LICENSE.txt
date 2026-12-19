@@ -1,0 +1,50 @@
+King James Version (1769) corpus attribution
+
+The King James Version text is public domain in the United States.
+
+This compact JSON corpus was generated without changing decoded book names,
+chapter numbers, verse numbers, or verse text from the KJV JSON resource in
+Scrollmapper Bible Databases:
+https://github.com/scrollmapper/bible_databases
+https://raw.githubusercontent.com/scrollmapper/bible_databases/59b18c5af5845728c275d5b7178ad0d024172b1f/formats/json/KJV.json
+
+The source database packaging is licensed as follows:
+
+MIT License
+
+Copyright (c) 2024 Scrollmapper
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Digital edition and territorial notice
+
+Scrollmapper KJV source record (GPL)
+https://github.com/scrollmapper/bible_databases/blob/59b18c5af5845728c275d5b7178ad0d024172b1f/sources/en/KJV/README.md
+
+CrossWire Bible Society, KJV2003 Project, KJV 3.1
+The module's mods.d/kjv.conf identifies DistributionLicense=GPL and states:
+
+“Any copyright that might be obtained for this effort is held by CrossWire Bible Society © 2003-2023 and CrossWire Bible Society hereby grants a general public license to use this text for any purpose.”
+
+Module source and accompanying terms
+https://github.com/scrollmapper/bible_databases/blob/59b18c5af5845728c275d5b7178ad0d024172b1f/sources/en/KJV/KJV.zip
+https://gitlab.com/crosswire-bible-society/kjv
+
+The base text is subject to special UK Crown rights under letters patent.
+The grants for digital contributions do not convey those territorial rights.

@@ -1,0 +1,12 @@
+{
+  "pins" : [
+    { "identity" : "mlx-swift", "kind" : "remoteSourceControl", "location" : "https://github.com/ml-explore/mlx-swift.git", "state" : { "revision" : "dc43e62d7055353c7f99fa071a4e71d29dfddc44", "version" : "0.31.4" } },
+    { "identity" : "mlx-swift-lm", "kind" : "remoteSourceControl", "location" : "https://github.com/ml-explore/mlx-swift-lm.git", "state" : { "revision" : "bd4b7434e6bdb588c7ef55706ff8904cb7fd4c57", "version" : "3.31.4" } },
+    { "identity" : "swift-collections", "kind" : "remoteSourceControl", "location" : "https://github.com/apple/swift-collections.git", "state" : { "revision" : "671108c96644956dddcd89dd59c203dcdb36cec7", "version" : "1.1.4" } },
+    { "identity" : "swift-jinja", "kind" : "remoteSourceControl", "location" : "https://github.com/huggingface/swift-jinja.git", "state" : { "revision" : "1e6f84d6fca8ee93217b5594ce2025cbb0209c3a", "version" : "2.0.0" } },
+    { "identity" : "swift-numerics", "kind" : "remoteSourceControl", "location" : "https://github.com/apple/swift-numerics.git", "state" : { "revision" : "0c0290ff6b24942dadb83a929ffaaa1481df04a2", "version" : "1.1.1" } },
+    { "identity" : "swift-syntax", "kind" : "remoteSourceControl", "location" : "https://github.com/swiftlang/swift-syntax.git", "state" : { "revision" : "4799286537280063c85a32f09884cfbca301b1a1", "version" : "602.0.0" } },
+    { "identity" : "swift-transformers", "kind" : "remoteSourceControl", "location" : "https://github.com/huggingface/swift-transformers.git", "state" : { "revision" : "573e5c9036c2f136b3a8a071da8e8907322403d0", "version" : "1.1.6" } }
+  ],
+  "version" : 2
+}
