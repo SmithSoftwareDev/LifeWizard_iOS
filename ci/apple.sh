@@ -12,6 +12,13 @@ python3 ci/verify-namespace.py
 root=$(mktemp -d "${RUNNER_TEMP:?}/lw.XXXXXXXX")
 root=$(cd "$root" && pwd -P)
 ci="$checkout/ci"
+if [[ "$kind" != export ]]; then
+    umask 077
+    # Keep native tools, paths and simulator identifiers off the public stream.
+    # Only the validated report and fixed failure messages use descriptor 3.
+    exec 3>&1 > "$root/native.log" 2>&1
+    trap 'echo "Apple test setup failed before result collection" >&3' EXIT
+fi
 mkdir "$root/source"
 git archive HEAD | tar -xf - -C "$root/source"
 verify_inputs() { git -C "$checkout" diff --quiet HEAD -- && (cd "$checkout" && python3 "$ci/verify-inputs.py" "$root/source"); }
@@ -101,9 +108,15 @@ status=0
 xcodebuild test "${host[@]}" "${package_options[@]}" "${destination[@]}" \
     -parallel-testing-enabled NO -derivedDataPath "$root/DerivedData" \
     -resultBundlePath "$root/run.xcresult" "${tests[@]}" "${unsigned[@]}" > "$root/apple-test.log" 2>&1 || status=$?
-verify_inputs
-for report in summary tests; do
-    xcrun xcresulttool get test-results "$report" --path "$root/run.xcresult" > "$root/$kind-$report.json"
-done
-[[ "$status" == 0 ]] || exit "$status"
-python3 "$ci/xcresult.py" "$kind" "$root" "$device"
+# Always collect evidence. No later error or successful extraction can mask
+# xcodebuild's status. A successful build still needs every original gate.
+inputs=0
+verify_inputs || inputs=$?
+diagnostics=0
+trap - EXIT
+python3 -B "$ci/apple_diagnostics.py" "$kind" "$root" "$device" "$status" "$inputs" >&3 || diagnostics=$?
+if (( diagnostics != 0 )); then
+    printf 'Apple qualification failed (xcodebuild=%d inputs=%d diagnostics=%d)\n' \
+        "$status" "$inputs" "$diagnostics" >&3
+fi
+exit "$(( status != 0 ? status : (inputs != 0 ? inputs : diagnostics) ))"
