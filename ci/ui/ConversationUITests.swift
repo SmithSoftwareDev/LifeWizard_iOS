@@ -52,16 +52,21 @@ final class ConversationUITests: XCTestCase {
         actions.tap()
         tap(app, "Open task conversation")
         XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10))
-        let input = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "elementType == %d OR elementType == %d",
-                                  XCUIElement.ElementType.textField.rawValue,
-                                  XCUIElement.ElementType.textView.rawValue)).firstMatch
+        // The main conversation editor remains in the accessibility tree behind the sheet.
+        let input = app.descendants(matching: .any)["task.thread.composer"]
         XCTAssertTrue(input.waitForExistence(timeout: 10))
+        XCTAssertTrue(input.isEnabled && input.isHittable)
         input.tap()
-        input.typeText("When did I finish it?")
+        let question = "When did I finish it?"
+        input.typeText(question)
+        XCTAssertEqual(input.value as? String, question)
+        XCTAssertTrue(app.buttons["Send"].isEnabled)
         tap(app, "Send")
-        let answer = app.staticTexts["This task has no recorded completion time."]
+        let expected = "This task has no recorded completion time."
+        let answer = app.staticTexts[expected]
         XCTAssertTrue(answer.waitForExistence(timeout: 10))
+        XCTAssertEqual(answer.label, expected)
+        XCTAssertTrue(app.frame.intersects(answer.frame))
         tap(app, "Current task details")
         XCTAssertTrue(app.navigationBars["Current task"].waitForExistence(timeout: 10))
     }
