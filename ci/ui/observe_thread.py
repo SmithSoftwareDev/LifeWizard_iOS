@@ -21,6 +21,76 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
+def describe():
+    # No names, values, URLs, file contents or identifiers leave this step.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import xcresult
+    summary = json.loads((run / "summary.raw").read_bytes())
+    tree = json.loads((run / "tests.raw").read_bytes())
+    entry, = summary["devicesAndConfigurations"]
+    print("THREAD summaryPassed", summary.get("result") == "Passed")
+    print("THREAD emptyFailures", summary.get("testFailures") == [])
+    print("THREAD totalTwo", summary.get("totalTestCount") == 2)
+    for label, obj in (("summary", summary), ("destination", entry)):
+        for key in ("passedTests", "failedTests", "expectedFailures", "skippedTests"):
+            expected = 2 if key == "passedTests" else 0
+            print("THREAD", label + "_" + key, type(obj.get(key)) is int and obj[key] == expected)
+            if key not in obj:
+                print("THREAD", label + "_" + key + "_absent", True)
+    try:
+        # Reproduce the parser decision locally. Original validation independently
+        # checked the destination against the simulator created by ci/apple.sh.
+        xcresult.validate("ui", summary, tree, tree["devices"][0]["deviceId"])
+        print("THREAD strict", True)
+    except (LookupError, TypeError, ValueError, AttributeError) as error:
+        category = {"Case did not pass exactly once": "leaf", "Failed test group or case": "group",
+                    "Incomplete or failed test run": "summary", "Missing, unexpected or duplicate methods": "set",
+                    "Unexpected XCTest hierarchy": "structure",
+                    **{"Unexpected " + k: k for k in ("passedTests", "failedTests", "skippedTests", "expectedFailures")}}
+        print("THREAD validation_" + category.get(str(error), "unknown"), True)
+    layer = tree["testNodes"]
+    for level in ("plan", "bundle", "suite", "case"):
+        print("THREAD", level + "_passed", all(n.get("result") in (None, "Passed") for n in layer))
+        if level == "case":
+            print("THREAD twoLeaves", len(layer) == 2)
+            print("THREAD allLeaves", all(not n.get("children") for n in layer))
+            print("THREAD bothSingle", all(len(n.get("children", [])) == 1 for n in layer))
+        layer = [child for n in layer for child in n.get("children", [])]
+    seen = set()
+    for node in layer[:16]:
+        kinds = ("Test Case", "Test Case Run", "Repetition", "Test Repetition", "Test Case Repetition",
+                 "Test Case Iteration", "Iteration", "Test Case Attempt", "Retry", "Run", "Test Run",
+                 "Device", "Configuration", "Test Configuration", "Test Suite", "Test Plan", "Test Target",
+                 "Performance Metric", "Performance Measurement", "Performance Metrics",
+                 "Arguments", "Test Argument", "Attachment", "Screenshot", "Video", "Screen Recording",
+                 "Activity", "Action", "Test Activity", "Test Case Attachment", "Metadata", "Message",
+                 "Failure Message", "Expected Failure", "Issue", "Test Issue", "Warning", "Warning Message",
+                 "Test Case Warning", "Test Case Issue", "System Failure", "System Issue")
+        kind = next((k.replace(" ", "_") for k in kinds if node.get("nodeType") == k), "other")
+        seen.add("child_" + kind)
+        for key in ("duration", "durationInSeconds", "children", "nodeIdentifier", "nodeIdentifierURL",
+                    "name", "nodeType", "result", "details", "tags", "arguments", "testIdentifier"):
+            if key in node:
+                seen.add("key_" + key)
+        if node.get("children"):
+            seen.add("nonemptyChildren")
+        if node.get("result") == "Passed":
+            seen.add("childPassed")
+        if node.get("result") == "Failed":
+            seen.add("childFailed")
+        for name in ("Screen Recording", "Screenshot", "Run", "Run 1", "Repetition 1", "Iteration 1"):
+            if node.get("name") == name:
+                seen.add("known_" + name.replace(" ", "_").rstrip("1"))
+    for name in sorted(seen):
+        print("THREAD", name, True)
+
+
+try:
+    describe()
+except Exception:
+    print("THREAD descriptionUnavailable", True)
+
+
 def inspect():
     device, = json.loads((run / "tests.raw").read_bytes())["devices"]
     ident = str(uuid.UUID(device["deviceId"])).upper()
