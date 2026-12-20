@@ -142,6 +142,108 @@ def describe():
         print("THREAD", name, True)
 
 
+
+def details(run, flags):
+    # Treat all diagnostic bytes as private. Emit only bounded category matches.
+    import re
+    tests = json.loads((run / "tests.raw").read_bytes())
+    ident = str(uuid.UUID(tests["devices"][0]["deviceId"])).upper()
+    keys = {word: word for word in """
+AppShellView ContentView ConversationView CoreData SettingsView TCC TaskConversationView UIKitCore
+URL UTType XCTest access accessibility accessory after alert alloc animating animation annotation
+application assert attempt attribute attributeGraph autolayout available background before begin
+being binding blocking bounds bridge bug bundle button cache called camera cell change collection
+configuration conflict conform constraint container context contextMenu coordinate critical cycle
+data deadlock decode delay detected direction disk dismiss dispatch display distance draft duplicate
+duration empty entity environment error fallback file focus format framework function geometry
+gesture graph hierarchy icon identifier image initial input interact interaction internal invalid
+issue item journal keyboard keychain latency launch list load mainActor matching memory message
+missing model modifier modifying multiple must mutable navigation navigationStack network observer
+open orientation overflow override perform picker policy position posix preference present
+presentationController primary priority processing progress prompt push qos queue queued read reason
+reentrant request requires responder rotat running runtime safety scene scenePhase screen scroll
+seconds selection send service session should size stack stale state string suspend swiftData
+swiftui symbol synchronous system table text thread timeout timing transaction transition type
+unable unavailable unbalanced unexpected unimplemented unrecognized unresponsive unsafe update value
+view visual voice window write zero
+""".split()}
+    keys.update({
+        'multiWarning': 'multiple runtime warnings',
+        'dimension': 'invalid frame dimension (negative or non-finite)', 'unsupported': 'not supported',
+        'deprecate': 'deprecated', 'mutation': 'mutat', 'observed': 'observ', 'nonSendable': 'sendable',
+        'complete': 'completion', 'notFound': 'not found', 'failed': 'fail', 'use': 'using',
+        'objc': 'objective-c', 'set': 'setting', 'tab': 'tabbar', 'notInstalled': 'not installed',
+        'nonMain': 'non-main', 'hang': 'hang detected', 'visibility': 'visible',
+        'systemImage': 'system image', 'each': 'foreach',
+        'preferenceUpdate': 'tried to update multiple times per frame', 'inconsistency': 'inconsisten',
+        'log': 'logging', 'plist': 'info.plist', 'deprecated': 'deprecat',
+        'constraintConflict': 'unable to simultaneously satisfy constraints', 'syncCall': 'synchronously',
+        'io': 'i/o', 'appGroup': 'app group', 'localization': 'localiz', 'blockingWait': 'waiting',
+        'animationSample': 'invalid sample', 'buttonPress': 'pressed', 'timedOut': 'timed out',
+        'graphCycle': 'cycle detected', 'chrome': 'bar', 'safeArea': 'safe area', 'hit': 'hittable',
+    })
+    def mark(scope, text):
+        flags.add(scope + "_observed")
+        for key, phrase in keys.items():
+            if phrase.casefold() in text.casefold():
+                flags.add(scope + "_" + key)
+    def walker(item):
+        if isinstance(item, dict):
+            if item.get("nodeType") == "Runtime Warning":
+                mark("reason", item.get("name", ""))
+            for k, v in item.items():
+                if "warning" in k.lower() and isinstance(v, (dict, list)) and v:
+                    mark("detail", str(v)[:4096])
+                walker(v)
+        elif isinstance(item, list):
+            for v in item:
+                walker(v)
+    walker(tests)
+    for name in ["details-0.raw", "steps-0.raw", "summary.raw"]:
+        path = run / name
+        if path.is_file():
+            walker(json.loads(path.read_bytes()))
+    try:
+        data = json.loads(capture("xcresulttool", "get", "object", "--legacy", "--path", root, "--format", "json"))
+        for item in data["actions"]["_values"]:
+            for entry in item["actionResult"].get("issues", {}).get("warningSummaries", {}).get("_values", [])[:32]:
+                mark("legacy", entry.get("message", {}).get("_value", ""))
+    except Exception:
+        flags.add("legacyUnavailable")
+    try:
+        console = capture("xcresulttool", "get", "log", "--type", "console", "--path", root)
+        pattern = r"runtime warning|runtime.issues|runtime issue|invalid frame|invalid sample|constraint|checker|priority inversion|should not be called|SwiftUI.*warning|undefined behavior|multiple times per frame|invalid update"
+        for line in console.splitlines():
+            if re.search(pattern, line, re.I):
+                mark("console", line[:2048])
+    except Exception:
+        flags.add("consoleUnavailable")
+    try:
+        pred = 'process == "LifeWizard-App" AND (subsystem == "com.apple.runtime-issues" OR messageType == "Fault" OR messageType == "Error")'
+        lines = capture("simctl", "spawn", ident, "log", "show", "--last", "6m", "--style", "ndjson", "--predicate", pred)
+        for line in lines.splitlines():
+            if not line.startswith("{"):
+                continue
+            item = json.loads(line)
+            if item.get("subsystem") != "com.apple.runtime-issues":
+                continue
+            mark("os", item.get("eventMessage", ""))
+            for lib in ("SwiftUI", "SwiftUICore", "UIKitCore", "CoreData", "SwiftData", "Foundation", "libswiftCore", "CoreFoundation", "LifeWizard-App", "AttributeGraph"):
+                if lib in item.get("senderImagePath", ""):
+                    flags.add("sender_" + lib.replace("-", "_"))
+    except Exception:
+        flags.add("simlogUnavailable")
+
+
+warnings = set()
+try:
+    details(run, warnings)
+except Exception:
+    warnings.add("warningDetailsUnavailable")
+for token in sorted(warnings)[:120]:
+    print("THREAD", token, True)
+
+
 try:
     describe()
 except Exception:
