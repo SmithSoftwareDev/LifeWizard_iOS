@@ -94,7 +94,8 @@ final class ConversationUITests: XCTestCase {
         let exact = (input.value as? String) == "When did I finish it?"
         observe("composer", input.placeholderValue == "Message about this task" || input.label == "Message about this task")
         observe("typed", exact)
-        observe("send", app.buttons["Send"].count == 1 && app.buttons["Send"].firstMatch.isEnabled)
+        let sendButtons = app.buttons.matching(NSPredicate(format: "label == %@", "Send"))
+        observe("send", sendButtons.count == 1 && sendButtons.firstMatch.isEnabled)
         XCTAssertTrue(exact)
         tap(app, "Send")
         let answer = app.staticTexts["This task has no recorded completion time."]
