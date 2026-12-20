@@ -89,7 +89,8 @@ fi
 if [[ "$kind" == ui ]]; then
     generate_wrapper
     python3 "$ci/ui/configure.py" xtool/.xtool-tmp/LifeWizard.xcodeproj
-    host=(-workspace "$ws" -scheme LifeWizardUITests)
+    # Match SwiftPM's single Debug slice. The package supplies the app's main.
+    host=(-workspace "$ws" -scheme LifeWizardUITests -configuration Debug ONLY_ACTIVE_ARCH=YES)
 else
     xcodebuild -list -json "${package_options[@]}" > "$root/schemes.json"
     scheme=$(python3 -c '
