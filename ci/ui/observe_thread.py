@@ -168,6 +168,16 @@ unable unavailable unbalanced unexpected unimplemented unrecognized unresponsive
 view visual voice window write zero
 """.split()}
     keys.update({
+        "updatedFrequently": "multiple times per frame", "padding": "padding",
+        "height": "height", "width": "width", "dimension": "frame dimension", "sample": "sample",
+        "frame": "frame", "minMax": "contradictory frame", "boundPref": "bound preference",
+        "onChange": "onchange", "device": "device", "cannot": "cannot", "task": "task",
+        "extension": "extension", "download": "download", "semaphore": "semaphore",
+        "ThreadPerformance": "thread performance checker", "static": "static",
+        "mainThreadCheck": "main thread checker", "publication": "publishing changes",
+        "overlay": "overlay", "uiapi": "ui api", "unavailableModel": "language model",
+        "HistoryBottom": "historybottom", "history": "history", "proxy": "proxy",
+        "report": "report", "fault": "fault", "nil": "nil", "nan": "nan",
         'multiWarning': 'multiple runtime warnings',
         'dimension': 'invalid frame dimension (negative or non-finite)', 'unsupported': 'not supported',
         'deprecate': 'deprecated', 'mutation': 'mutat', 'observed': 'observ', 'nonSendable': 'sendable',
@@ -199,15 +209,75 @@ view visual voice window write zero
             for v in item:
                 walker(v)
     walker(tests)
-    for name in ["details-0.raw", "steps-0.raw", "summary.raw"]:
-        path = run / name
-        if path.is_file():
-            walker(json.loads(path.read_bytes()))
+    # Optional xcresulttool lookups can leave empty files. Keep other sources independent.
+    for i, name in enumerate(["details-0.raw", "steps-0.raw", "summary.raw"]):
+        try:
+            walker(json.loads((run / name).read_bytes()))
+        except Exception:
+            flags.add(("missingDetails", "missingActivity", "missingSummary")[i])
+    nodes = tests["testNodes"]
+    for level in range(3):
+        nodes = [v for n in nodes for v in n.get("children", [])]
+    test = next(t for t in nodes if t.get("name", "").startswith("testDraftRelaunch"))
+    indicators = (r"runtime.warning|runtime-issue|warnings?[: ]|invalid.frame|invalid.sample|simultaneously satisfy|would cause|"
+                  r"multiple times per frame|undefined behavior|should not be called|priority inversion|data race|"
+                  r"non-finite|cycle.detected|attempt.to.present|accessing.state|main thread checker|runtime issue")
+    def scan(item, group):
+        if isinstance(item, str):
+            if len(item) < 4096 and re.search(indicators, item, re.I):
+                mark(group, item)
+        elif isinstance(item, dict):
+            for k, val in item.items():
+                if "runtime" in k.lower() and isinstance(val, (dict, list)) and val:
+                    mark(group, str(val)[:4096])
+                if k in ("title", "activityType", "type", "issueType", "nodeType") and "runtime" in str(val).lower():
+                    mark(group, str(item)[:1024])
+                scan(val, group)
+        elif isinstance(item, list):
+            for v in item:
+                scan(v, group)
+    for op, group in (("test-details", "testDetail"), ("activities", "activity")):
+        for lookup in ("nodeIdentifierURL", "nodeIdentifier"):
+            try:
+                resp = json.loads(capture("xcresulttool", "get", "test-results", op, "--test-id",
+                                          test[lookup], "--path", root))
+                flags.add(group + "_checked")
+                walker(resp)
+                scan(resp, group)
+                break
+            except Exception:
+                continue
+    def get_legacy(ref=None):
+        args = ["xcresulttool", "get", "object", "--legacy", "--path", root, "--format", "json"]
+        if ref:
+            args.extend(["--id", ref["id"]["_value"]])
+        return json.loads(capture(*args))
+    def test_refs(value):
+        if isinstance(value, list):
+            for entry in value:
+                yield from test_refs(entry)
+        if isinstance(value, dict):
+            if "summaryRef" in value:
+                yield value["summaryRef"]
+            for v in value.values():
+                yield from test_refs(v)
     try:
-        data = json.loads(capture("xcresulttool", "get", "object", "--legacy", "--path", root, "--format", "json"))
-        for item in data["actions"]["_values"]:
-            for entry in item["actionResult"].get("issues", {}).get("warningSummaries", {}).get("_values", [])[:32]:
+        legacy = get_legacy()
+        for item in legacy["actions"]["_values"][:1]:
+            result = item["actionResult"]
+            flags.add("legacyChecked")
+            for entry in result.get("issues", {}).get("warningSummaries", {}).get("_values", [])[:32]:
                 mark("legacy", entry.get("message", {}).get("_value", ""))
+            for key, category in (("testsRef", "testRef"), ("logRef", "actionRef")):
+                try:
+                    record = get_legacy(result[key])
+                    flags.add(category + "_checked")
+                    scan(record, category)
+                    for ref in list(test_refs(record))[:2]:
+                        scan(get_legacy(ref), "testSummary")
+                        flags.add("testSummary_checked")
+                except Exception:
+                    flags.add(category + "_unavailable")
     except Exception:
         flags.add("legacyUnavailable")
     try:
@@ -221,11 +291,13 @@ view visual voice window write zero
     try:
         pred = 'process == "LifeWizard-App" AND (subsystem == "com.apple.runtime-issues" OR messageType == "Fault" OR messageType == "Error")'
         lines = capture("simctl", "spawn", ident, "log", "show", "--last", "6m", "--style", "ndjson", "--predicate", pred)
+        flags.add("simlogChecked")
         for line in lines.splitlines():
             if not line.startswith("{"):
                 continue
             item = json.loads(line)
             if item.get("subsystem") != "com.apple.runtime-issues":
+                scan(item.get("eventMessage"), "related")
                 continue
             mark("os", item.get("eventMessage", ""))
             for lib in ("SwiftUI", "SwiftUICore", "UIKitCore", "CoreData", "SwiftData", "Foundation", "libswiftCore", "CoreFoundation", "LifeWizard-App", "AttributeGraph"):
@@ -240,7 +312,7 @@ try:
     details(run, warnings)
 except Exception:
     warnings.add("warningDetailsUnavailable")
-for token in sorted(warnings)[:120]:
+for token in sorted(warnings, key=lambda k: (not k.startswith(("os_", "sender_", "reason_", "legacy", "simlog", "related_")), k))[:150]:
     print("THREAD", token, True)
 
 
