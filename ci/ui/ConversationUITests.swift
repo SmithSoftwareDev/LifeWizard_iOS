@@ -27,6 +27,38 @@ final class ConversationUITests: XCTestCase {
         element.tap()
     }
 
+    // Temporary observation of synthetic controls only. Never log element data.
+    private func observe(_ name: String, _ flag: Bool) {
+        let event = "LW_THREAD_\(name)_\(flag ? 1 : 0)_END"
+        print(event)
+        XCTContext.runActivity(named: event) { _ in }
+    }
+
+    private func inspectThread(_ app: XCUIApplication, stage: String) {
+        let expected = "This task has no recorded completion time."
+        let elements = app.descendants(matching: .any)
+        let match = elements.matching(NSPredicate(format: "label == %@ OR value == %@", expected, expected))
+        let reply = match.firstMatch
+        observe(stage + "_exact", reply.exists)
+        if reply.exists {
+            observe(stage + "_unique", match.count == 1)
+            observe(stage + "_label", reply.label == expected)
+            observe(stage + "_value", (reply.value as? String) == expected)
+            observe(stage + "_static", reply.elementType == .staticText)
+            observe(stage + "_textView", reply.elementType == .textView)
+            observe(stage + "_other", reply.elementType == .other)
+            observe(stage + "_button", reply.elementType == .button)
+            observe(stage + "_hittable", reply.isHittable)
+            observe(stage + "_onscreen", app.frame.intersects(reply.frame))
+        }
+        observe(stage + "_contains", elements.matching(NSPredicate(
+            format: "label CONTAINS %@ OR value CONTAINS %@", expected, expected)).firstMatch.exists)
+        observe(stage + "_echo", elements.matching(NSPredicate(
+            format: "label == %@ OR value == %@", "When did I finish it?", "When did I finish it?")).firstMatch.exists)
+        observe(stage + "_empty", app.staticTexts["No messages yet"].exists)
+        observe(stage + "_latest", app.buttons["Latest message"].exists)
+    }
+
     func testDraftRelaunchSendAndTaskActions() {
         let app = launch()
         let field = editor(app)
@@ -59,9 +91,25 @@ final class ConversationUITests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         input.tap()
         input.typeText("When did I finish it?")
+        let exact = (input.value as? String) == "When did I finish it?"
+        observe("composer", input.placeholderValue == "Message about this task" || input.label == "Message about this task")
+        observe("typed", exact)
+        observe("send", app.buttons["Send"].count == 1 && app.buttons["Send"].firstMatch.isEnabled)
+        XCTAssertTrue(exact)
         tap(app, "Send")
         let answer = app.staticTexts["This task has no recorded completion time."]
-        XCTAssertTrue(answer.waitForExistence(timeout: 10))
+        let found = answer.waitForExistence(timeout: 10)
+        observe("original", found)
+        observe("alert", app.alerts.firstMatch.exists)
+        observe("recovery", app.buttons["Reload / Check Again"].exists)
+        observe("draftError", app.buttons["Retry draft save"].exists)
+        observe("sendDisabled", app.buttons["Send"].firstMatch.exists && !app.buttons["Send"].firstMatch.isEnabled)
+        inspectThread(app, stage: "after")
+        if !found && !app.alerts.firstMatch.exists && app.buttons["Dismiss keyboard"].firstMatch.exists {
+            app.buttons["Dismiss keyboard"].firstMatch.tap()
+            inspectThread(app, stage: "dismissed")
+        }
+        XCTAssertTrue(found)
         tap(app, "Current task details")
         XCTAssertTrue(app.navigationBars["Current task"].waitForExistence(timeout: 10))
     }
