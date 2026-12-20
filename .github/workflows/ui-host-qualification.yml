@@ -14,7 +14,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.head_ref == 'fix/simulator-ui-host-linking' &&
       github.event.pull_request.base.sha == '0e5f65e33b52d0c1b2a0c5e2cd2e3339c81c89d5' &&
-      github.event.before == '0055c586a527cb7b11cde05820f7169270eaac36' &&
+      github.event.before == '80908c76fc9f7b89e2c09357c66fb1bb8d0796a6' &&
       github.run_attempt == 1
     runs-on: macos-15
     timeout-minutes: 45
@@ -31,7 +31,7 @@ jobs:
           REVIEW_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          fix=8d5a47b0b7ceae0785c8ea10e4bc3b32eda464d3
+          fix=9e21a73a9f1291445fd29b0e6d38d7de182cfa19
           test "$(git rev-parse HEAD^2)" = "$REVIEW_SHA"
           test "$(git rev-parse "$REVIEW_SHA^")" = "$fix"
           git diff --exit-code --quiet "$REVIEW_SHA" HEAD
