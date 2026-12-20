@@ -46,7 +46,10 @@ final class ConversationUITests: XCTestCase {
         wait(for: [clear], timeout: 10)
         tap(app, "All Tasks")
         let actions = app.buttons["Actions for " + title]
-        XCTAssertTrue(actions.waitForExistence(timeout: 10))
+        // The row can exist while the Tasks sheet is still presenting.
+        let ready = NSPredicate(format: "exists == YES AND isEnabled == YES AND isHittable == YES")
+        wait(for: [XCTNSPredicateExpectation(predicate: ready, object: actions)], timeout: 10)
+        XCTAssertTrue(actions.exists)
         let expectedTitle = NSPredicate(format: "label == %@", "Actions for " + title)
         XCTAssertEqual(app.buttons.matching(expectedTitle).count, 1)
         actions.tap()
