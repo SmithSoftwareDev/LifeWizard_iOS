@@ -1,5 +1,6 @@
 #if os(iOS)
 import SwiftUI
+import UIKit
 
 /// A compact, read-first priority surface. It never owns recommendation state;
 /// the shared app-session loop keeps it consistent with conversation follow-ups.
@@ -109,6 +110,8 @@ enum TaskCardAction: String, CaseIterable {
     case edit = "Edit details"
     case conversation = "Open task conversation"
     case complete = "Mark complete"
+
+    func enabled(for task: LifeTask) -> Bool { self != .complete || task.isOpen }
 }
 
 struct TaskCardSelection: Identifiable {
@@ -121,11 +124,14 @@ struct TaskCardSelection: Identifiable {
 extension View {
     func taskCardActions(_ task: LifeTask, selection: Binding<TaskCardSelection?>,
                          isRecommendation: Bool = false) -> some View {
+        // Both presentations capture the displayed record, including its version.
+        let choose: @MainActor (TaskCardAction) -> Void = { action in
+            guard action.enabled(for: task) else { return }
+            selection.wrappedValue = TaskCardSelection(task: task, action: action, isRecommendation: isRecommendation)
+        }
         let actions = ForEach(TaskCardAction.allCases, id: \.self) { action in
-            Button(action.rawValue) {
-                selection.wrappedValue = TaskCardSelection(task: task, action: action, isRecommendation: isRecommendation)
-            }
-            .disabled(action == .complete && !task.isOpen)
+            Button(action.rawValue) { choose(action) }
+                .disabled(!action.enabled(for: task))
         }
         return HStack {
             self
@@ -134,10 +140,43 @@ extension View {
                 .contentShape(.interaction, Rectangle())
                 .contextMenu { actions }
             Spacer(minLength: 4)
-            Menu { actions } label: { Image(systemName: "ellipsis.circle") }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Actions for " + task.title)
+            TaskCardMenu(task: task, choose: choose)
+                .frame(width: 44, height: 44)
         }
+    }
+}
+
+/// Give the native menu its own presentation surface. On iOS 26.2 the
+/// inline SwiftUI Menu reparents its transition view into the sheet's hosting view.
+private struct TaskCardMenu: UIViewControllerRepresentable {
+    let task: LifeTask
+    let choose: @MainActor (TaskCardAction) -> Void
+
+    final class Host: UIViewController {
+        let button = UIButton(type: .system)
+    }
+
+    func makeUIViewController(context: Context) -> Host {
+        let host = Host()
+        let button = host.button
+        button.frame = host.view.bounds
+        button.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        button.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
+        button.setPreferredSymbolConfiguration(.init(textStyle: .body), forImageIn: .normal)
+        button.imageView?.adjustsImageSizeForAccessibilityContentSizeCategory = true
+        button.showsMenuAsPrimaryAction = true
+        host.view.addSubview(button)
+        return host
+    }
+
+    func updateUIViewController(_ host: Host, context: Context) {
+        host.button.isEnabled = context.environment.isEnabled
+        host.button.accessibilityLabel = "Actions for " + task.title
+        host.button.menu = UIMenu(children: TaskCardAction.allCases.map { action in
+            UIAction(title: action.rawValue, attributes: action.enabled(for: task) ? [] : .disabled) { _ in
+                choose(action)
+            }
+        })
     }
 }
 

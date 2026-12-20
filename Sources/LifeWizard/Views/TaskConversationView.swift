@@ -111,6 +111,7 @@ struct TaskConversationView: View {
                     .background(.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
                     .lineLimit(1...4)
                     .focused($composerFocused)
+                    .accessibilityIdentifier("task.thread.composer")
                     .accessibilityAction(named: Text("Dismiss keyboard")) { composerFocused = false }
                     .disabled(session.recovery != nil || session.isAnswering || !session.hasCurrentTaskState || session.task?.isOpen != true)
                 Button("Send", systemImage: "arrow.up.circle.fill") { send() }
