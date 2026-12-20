@@ -1,0 +1,68 @@
+name: Qualify the Simulator UI host correction
+on:
+  pull_request:
+    types: [opened]
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    if: >-
+      github.repository == 'SmithSoftwareDev/LifeWizard_iOS' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'fix/simulator-ui-host-linking' &&
+      github.event.pull_request.base.sha == '0e5f65e33b52d0c1b2a0c5e2cd2e3339c81c89d5' &&
+      github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Require the exact correction plus this qualification workflow only
+        env:
+          REVIEW_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          fix=047053a55ee2fcaa4dedcb07c8e77471b2c961a6
+          test "$(git rev-parse HEAD^2)" = "$REVIEW_SHA"
+          test "$(git rev-parse "$REVIEW_SHA^")" = "$fix"
+          git diff --exit-code --quiet "$REVIEW_SHA" HEAD
+          test "$(git diff --name-only "$fix" HEAD)" = .github/workflows/ui-host-qualification.yml
+          python3 -B ci/test_apple_diagnostics.py > "$RUNNER_TEMP/ui-fixtures.log" 2>&1
+      - name: Run both UI methods and validate XCTest
+        id: native
+        run: bash ci/apple.sh ui
+      - name: Verify the actual Debug Simulator products and entry point
+        if: ${{ !cancelled() && steps.native.outcome != 'skipped' }}
+        run: |
+          set -euo pipefail
+          exec 2>"$RUNNER_TEMP/ui-products.log"
+          products=("$RUNNER_TEMP"/lw.*/DerivedData/Build/Products/Debug-iphonesimulator)
+          test "${#products[@]}" = 1
+          test -d "${products[0]}"
+          cd "${products[0]}"
+          app=LifeWizard-App.app/LifeWizard-App
+          tests=( *.app/PlugIns/LifeWizardUITests.xctest/LifeWizardUITests )
+          test "${#tests[@]}" = 1
+          test "$(uname -m)" = arm64
+          for binary in LifeWizard.o "$app" "${tests[0]}"; do
+            echo 'UI_HOST checking next product architecture and platform'
+            test -f "$binary"
+            test "$(xcrun lipo -archs "$binary")" = arm64
+            # LC_BUILD_VERSION platform 7 is the iOS Simulator.
+            xcrun otool -l "$binary" > "$RUNNER_TEMP/ui-platform.txt"
+            grep -Eq '^[[:space:]]*platform[[:space:]]+(7|IOSSIMULATOR)[[:space:]]*$' "$RUNNER_TEMP/ui-platform.txt"
+            if [[ "$binary" != "${tests[0]}" ]]; then
+              echo 'UI_HOST checking main definition'
+              xcrun nm -arch arm64 -U "$binary" > "$RUNNER_TEMP/ui-symbols.txt"
+              grep -Eq '[[:space:]][Tt][[:space:]]+_main$' "$RUNNER_TEMP/ui-symbols.txt"
+            fi
+          done
+          echo 'UI_HOST arm64 iOS Simulator Debug app and UI bundle checked, package and host define main'
