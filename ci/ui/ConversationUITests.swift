@@ -5,7 +5,7 @@ final class ConversationUITests: XCTestCase {
     private func launch() -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-LWThreadObservation"]
         app.launch()
         XCTAssertTrue(app.navigationBars["Conversation"].waitForExistence(timeout: 20))
         return app
@@ -89,6 +89,14 @@ final class ConversationUITests: XCTestCase {
                                   XCUIElement.ElementType.textField.rawValue,
                                   XCUIElement.ElementType.textView.rawValue)).firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 10))
+        let taskInput = app.descendants(matching: .any).matching(identifier: "task.thread.composer").firstMatch
+        observe("firstIsTask", input.identifier == "task.thread.composer")
+        observe("isMain", input.label == "Task request")
+        observe("hit", input.isHittable)
+        observe("enabled", input.isEnabled)
+        observe("view", input.elementType == .textView)
+        observe("identified", taskInput.exists)
+        observe("emptyTask", taskInput.exists && taskInput.value as? String == "Message about this task")
         input.tap()
         input.typeText("When did I finish it?")
         let exact = (input.value as? String) == "When did I finish it?"
@@ -96,7 +104,17 @@ final class ConversationUITests: XCTestCase {
         observe("typed", exact)
         let sendButtons = app.buttons.matching(NSPredicate(format: "label == %@", "Send"))
         observe("send", sendButtons.count == 1 && sendButtons.firstMatch.isEnabled)
-        XCTAssertTrue(exact)
+        observe("sendEnabled", app.buttons["Send"].firstMatch.exists && app.buttons["Send"].firstMatch.isEnabled)
+        observe("taskExact", taskInput.exists && taskInput.value as? String == "When did I finish it?")
+        observe("stillFirst", input.identifier == "task.thread.composer")
+        observe("notEmpty", (input.value as? String)?.isEmpty == false)
+        observe("prefix", (input.value as? String)?.hasPrefix("When did I finish") == true)
+        observe("sameWidth", (input.value as? String)?.utf8.count == "When did I finish it?".utf8.count)
+        observe("suffix", (input.value as? String)?.hasSuffix("finish it?") == true)
+        observe("trimmed", (input.value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) == "When did I finish it?")
+        observe("keyboard", app.buttons["Dismiss keyboard"].exists)
+        observe("beforeError", app.buttons["Retry draft save"].exists)
+        observe("beforeAlert", app.alerts.firstMatch.exists)
         tap(app, "Send")
         let answer = app.staticTexts["This task has no recorded completion time."]
         let found = answer.waitForExistence(timeout: 10)
@@ -111,6 +129,7 @@ final class ConversationUITests: XCTestCase {
             inspectThread(app, stage: "dismissed")
         }
         XCTAssertTrue(found)
+        XCTAssertTrue(exact)
         tap(app, "Current task details")
         XCTAssertTrue(app.navigationBars["Current task"].waitForExistence(timeout: 10))
     }

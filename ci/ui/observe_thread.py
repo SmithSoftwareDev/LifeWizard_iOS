@@ -12,6 +12,7 @@ signals = {"composer", "typed", "send", "original", "alert", "recovery", "draftE
 signals.update(stage + "_" + field for stage in ("after", "dismissed") for field in (
     "exact", "unique", "label", "value", "static", "textView", "other", "button",
     "hittable", "onscreen", "contains", "echo", "empty", "latest"))
+signals.update("firstIsTask isMain hit enabled view identified emptyTask sendEnabled taskExact stillFirst notEmpty prefix sameWidth suffix trimmed keyboard beforeError beforeAlert".split())
 evidence = set()
 
 
@@ -48,6 +49,8 @@ def inspect():
     folder = data / "Library/Application Support"
     if folder.resolve(strict=True) != folder:
         raise ValueError()
+    for flag in "edit generation stale blocked incomingExact accepted writeIssue acceptedExact submission submittedExact".split():
+        print("THREAD", flag, (data / "tmp" / ("LW-thread-" + flag)).is_file())
     name = "LifeWizardTaskConversations.json"
     thread, = read(folder / name)["threads"]
     task = str(uuid.UUID(thread["taskID"])).upper()
@@ -60,7 +63,11 @@ def inspect():
     print("THREAD answer", any(m["role"] == "assistant" and m.get("origin") == "ledger"
                                and m["content"] == "This task has no recorded completion time." for m in messages))
     print("THREAD journalClear", read(folder / (name + ".recovery.json"))["attempts"] == [])
-    draft = read(folder / (name + "." + task + ".drafts.json"))
+    sidecar = folder / (name + "." + task + ".drafts.json")
+    print("THREAD sidecar", sidecar.is_file())
+    if not sidecar.is_file():
+        return
+    draft = read(sidecar)
     print("THREAD draftClear", draft["drafts"] == [])
     print("THREAD draftExact", any(d.get("text") == prompt for d in draft["drafts"]))
 

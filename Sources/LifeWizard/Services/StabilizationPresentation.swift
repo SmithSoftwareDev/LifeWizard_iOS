@@ -130,9 +130,31 @@ final class TaskConversationSession {
     private(set) var otherDrafts: [TaskConversationStore.ConflictDraft] = []
     private(set) var draftStorageIssue: String?
 
+    #if os(iOS) && targetEnvironment(simulator)
+    // Temporary synthetic test only. Empty flags, never editor data or IDs.
+    private func signal(_ flag: StaticString) {
+        guard ProcessInfo.processInfo.arguments.contains("-LWThreadObservation") else { return }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("LW-thread-" + flag.description)
+        if !FileManager.default.fileExists(atPath: file.path) {
+            _ = FileManager.default.createFile(atPath: file.path, contents: nil)
+        }
+    }
+    #endif
+
     func editDraft(_ text: String, generation: UUID) {
+        #if os(iOS) && targetEnvironment(simulator)
+        signal("edit")
+        if generation != fieldGeneration { signal("stale") }
+        if !hasCurrentTaskState || task?.isOpen != true || recovery != nil || isAnswering { signal("blocked") }
+        if text == "When did I finish it?" { signal("incomingExact") }
+        #endif
         guard generation == fieldGeneration, hasCurrentTaskState, task?.isOpen == true, recovery == nil, !isAnswering else { return }
         draft = text
+        #if os(iOS) && targetEnvironment(simulator)
+        signal("accepted")
+        if draftStorageIssue != nil { signal("writeIssue") }
+        if draft == "When did I finish it?" { signal("acceptedExact") }
+        #endif
     }
 
     func retryDraftSave() {
@@ -153,6 +175,9 @@ final class TaskConversationSession {
     }
 
     private func displayDraft(_ saved: TaskConversationStore.ConflictDraft?) {
+        #if os(iOS) && targetEnvironment(simulator)
+        signal("generation")
+        #endif
         fieldGeneration = UUID()
         fieldText = saved?.text ?? ""
         draftRevision = saved?.id ?? UUID()
@@ -293,6 +318,10 @@ final class TaskConversationSession {
     }
 
     func sendDraft() {
+        #if os(iOS) && targetEnvironment(simulator)
+        signal("submission")
+        if draft == "When did I finish it?" { signal("submittedExact") }
+        #endif
         guard canWrite else { return }
         if handleLedgerQuery() { return }
         if TaskThreadInquiry.isInquiry(draft) {
