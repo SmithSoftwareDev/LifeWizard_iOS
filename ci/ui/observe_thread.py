@@ -192,7 +192,53 @@ view visual voice window write zero
         'animationSample': 'invalid sample', 'buttonPress': 'pressed', 'timedOut': 'timed out',
         'graphCycle': 'cycle detected', 'chrome': 'bar', 'safeArea': 'safe area', 'hit': 'hittable',
     })
+    # Times and raw OS strings stay inside this job. Report only test steps.
+    from datetime import datetime
+    phases = set("launch mainFocus enterTitle terminate relaunch refocus submit beginList menu openSheet taskFocus enterQuestion sendAnswer waitAnswer details finished settings".split())
+    timeline = set()
+    def checkpoints(text):
+        for label, stamp in re.findall(r"LW_SEGMENT_([a-zA-Z]+)_([0-9]{10}\.[0-9]+)_END", text):
+            if label in phases:
+                timeline.add((float(stamp), label))
+    checkpoints((run / "apple-test.log").read_text(errors="replace"))
+    def timing(stamp, source):
+        try:
+            when = datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+            prior = [t for t in sorted(timeline) if 0 <= when - t[0] <= 30]
+            if prior:
+                flags.add("stage_" + source + "_" + prior[-1][1])
+            else:
+                flags.add("stage_unknown")
+        except Exception:
+            flags.add("stage_unavailable")
+    def identify(msg, group):
+        warning = ("Adding '_UIReparentingView' as a subview of UIHostingController.view is not supported "
+                   "and may result in a broken view hierarchy. Add your view above UIHostingController.view "
+                   "in a common superview or insert it into your SwiftUI content in a UIViewRepresentable instead.")
+        if warning in msg:
+            flags.add("confirmed_" + group + "_exactReparenting")
+        if "as a subview of UIHostingController.view is not supported" not in msg:
+            return
+        flags.add("confirmed_" + group + "_unsupportedHostingSubview")
+        for term in ("_UIReparentingView", "UIHostingController", "UIHostingView", "UIViewRepresentable",
+                     "UITextField", "UITextView", "UIInput", "Keyboard", "Accessory", "Selection",
+                     "UINavigation", "UILayout", "Menu", "Toolbar", "Presentation", "Dimming",
+                     "Gesture", "ScrollView", "Container", "Transition", "Context", "Snapshot",
+                     "Animation", "UIText", "UIButton", "BarButton", "TextEffects", "Preview",
+                     "Backdrop", "Overlay", "Graphics", "Focus", "Wrapper", "Shadow", "Bar",
+                     "List", "HostingScrollView", "Effect", "Popover", "Glass", "Background"):
+            if term in msg:
+                flags.add("confirmed_" + group + "_" + term)
+    def categorize(stack):
+        for term in ("keyboard", "textinput", "textfield", "textview", "selection", "response", "focus",
+                     "contextmenu", "tableview", "accessory", "reparent", "hosting", "toolbar", "swiftui",
+                     "uikit", "sheet", "present", "dismiss", "popover", "menu", "button", "screen",
+                     "taskconversationview", "conversationview", "navigation", "layout", "list", "render",
+                     "addsubview", "window", "transition", "animate", "overlay", "responder", "edit"):
+            if term in stack:
+                flags.add("frame_" + term)
     def mark(scope, text):
+        identify(text, scope)
         flags.add(scope + "_observed")
         for key, phrase in keys.items():
             if phrase.casefold() in text.casefold():
@@ -224,10 +270,14 @@ view visual voice window write zero
                   r"non-finite|cycle.detected|attempt.to.present|accessing.state|main thread checker|runtime issue")
     def scan(item, group):
         if isinstance(item, str):
+            identify(item, group)
+            checkpoints(item)
             if len(item) < 4096 and re.search(indicators, item, re.I):
                 mark(group, item)
         elif isinstance(item, dict):
             for k, val in item.items():
+                if "stack" in k.lower() or "frame" in k.lower():
+                    categorize(str(val)[:32000].lower())
                 if "runtime" in k.lower() and isinstance(val, (dict, list)) and val:
                     mark(group, str(val)[:4096])
                 if k in ("title", "activityType", "type", "issueType", "nodeType") and "runtime" in str(val).lower():
@@ -288,6 +338,8 @@ view visual voice window write zero
                 mark("console", line[:2048])
     except Exception:
         flags.add("consoleUnavailable")
+    if len(timeline) >= 16:
+        flags.add("stage_timelinePresent")
     try:
         pred = 'process == "LifeWizard-App" AND (subsystem == "com.apple.runtime-issues" OR messageType == "Fault" OR messageType == "Error")'
         lines = capture("simctl", "spawn", ident, "log", "show", "--last", "6m", "--style", "ndjson", "--predicate", pred)
@@ -299,7 +351,9 @@ view visual voice window write zero
             if item.get("subsystem") != "com.apple.runtime-issues":
                 scan(item.get("eventMessage"), "related")
                 continue
+            timing(item.get("timestamp", ""), "os")
             mark("os", item.get("eventMessage", ""))
+            identify(item.get("formatString", ""), "format")
             for lib in ("SwiftUI", "SwiftUICore", "UIKitCore", "CoreData", "SwiftData", "Foundation", "libswiftCore", "CoreFoundation", "LifeWizard-App", "AttributeGraph"):
                 if lib in item.get("senderImagePath", ""):
                     flags.add("sender_" + lib.replace("-", "_"))
@@ -312,7 +366,7 @@ try:
     details(run, warnings)
 except Exception:
     warnings.add("warningDetailsUnavailable")
-for token in sorted(warnings, key=lambda k: (not k.startswith(("os_", "sender_", "reason_", "legacy", "simlog", "related_")), k))[:150]:
+for token in sorted(warnings, key=lambda k: (not k.startswith(("stage_", "confirmed_", "os_", "sender_", "frame_", "simlog")), k))[:150]:
     print("THREAD", token, True)
 
 
