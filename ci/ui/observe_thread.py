@@ -21,6 +21,62 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
+
+def classify(layer):
+    # Fixed vocabulary only. Never print a message, symbol, file path, URL or device ID.
+    types = {"Runtime Warning": "runtime", "Skip Message": "skip", "Source Code Reference": "source",
+             "Test Plan Configuration": "configuration", "Expected Failure": "expected",
+             "Test Value": "value", "Expression": "expression"}
+    phrases = {
+        "invalidDimension": "Invalid frame dimension (negative or non-finite).",
+        "stateUpdate": "Modifying state during view update, this will cause undefined behavior.",
+        "publishing": "Publishing changes from within view updates is not allowed, this will cause undefined behavior.",
+        "sheet": "Currently, only presenting a single sheet is supported.",
+        "picker": "the selection is invalid", "gesture": "gesture gate timed out",
+        "constraint": "Unable to simultaneously satisfy constraints", "layout": "layout",
+        "focus": "focus", "viewUpdate": "view update", "presentation": "present",
+        "autolayout": "constraint", "frame": "frame", "negative": "negative", "finite": "finite",
+        "invalid": "invalid", "hang": "hang", "timeout": "timeout", "timedOut": "timed out",
+        "slow": "slow", "unresponsive": "unresponsive", "undefined": "undefined behavior",
+        "multiple": "multiple times", "duplicate": "duplicate", "onChange": "onChange",
+        "preference": "preference", "history": "HistoryBottom", "scroll": "scroll",
+        "navigation": "navigation", "sheetPresentation": "sheet", "toolbar": "toolbar",
+        "dismiss": "dismiss", "binding": "binding", "pickerType": "Picker",
+        "environment": "environment", "state": "state", "attributeGraph": "AttributeGraph",
+        "cycle": "cycle", "contextMenu": "contextmenu", "menu": "menu", "window": "window",
+        "textField": "textfield", "textInput": "textinput", "keyboard": "keyboard",
+        "background": "background", "priority": "priority inversion", "checker": "checker",
+        "thread": "thread", "main": "main thread", "swiftData": "SwiftData", "coreData": "CoreData",
+        "swiftUI": "SwiftUI", "uiKit": "UIKit", "swift": "Swift", "foundation": "Foundation",
+        "dataRace": "data race", "actor": "actor", "accessibility": "accessibility",
+        "taskView": "TaskConversationView", "conversation": "ConversationView", "content": "ContentView",
+        "view": "view", "fileIO": "File I/O", "synchronous": "synchronous",
+        "animation": "animation", "position": "position", "geo": "geometry",
+        "unsafe": "unsafe", "launch": "launch", "record": "record",
+        "render": "render", "uiTest": "UI testing", "performance": "performance",
+        "app": "LifeWizard", "network": "network", "simulator": "Simulator",
+        "test": "test", "system": "system", "type": "type", "issue": "issue",
+    }
+    for test in layer:
+        label = {"testDraftRelaunchSendAndTaskActions":"task", "testSettingsSubmissionDetailsAndReturn":"settings"}.get(
+            test.get("name", "").removesuffix("()"), "unknown")
+        children = test.get("children", [])
+        count = ["none", "single", "two", "three", "four", "five", "many"][min(len(children), 6)]
+        print("THREAD", label + "_" + count, True)
+        matches = set()
+        for child in children[:24]:
+            kind = types.get(child["nodeType"], "other")
+            matches.add("type_" + kind)
+            message = child.get("name", "")
+            for key, phrase in phrases.items():
+                if message.strip() == phrase:
+                    matches.add("exact_" + key)
+                if phrase.casefold() in message.casefold():
+                    matches.add("topic_" + key)
+        for signal in sorted(matches):
+            print("THREAD", label + "_" + signal, True)
+
+
 def describe():
     # No names, values, URLs, file contents or identifiers leave this step.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -52,6 +108,7 @@ def describe():
     for level in ("plan", "bundle", "suite", "case"):
         print("THREAD", level + "_passed", all(n.get("result") in (None, "Passed") for n in layer))
         if level == "case":
+            classify(layer)
             print("THREAD twoLeaves", len(layer) == 2)
             print("THREAD allLeaves", all(not n.get("children") for n in layer))
             print("THREAD bothSingle", all(len(n.get("children", [])) == 1 for n in layer))
