@@ -1,7 +1,7 @@
 name: Qualify the Simulator UI host correction
 on:
   pull_request:
-    types: [opened]
+    types: [synchronize]
     branches: [main]
 permissions:
   contents: read
@@ -14,6 +14,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.head_ref == 'fix/simulator-ui-host-linking' &&
       github.event.pull_request.base.sha == '0e5f65e33b52d0c1b2a0c5e2cd2e3339c81c89d5' &&
+      github.event.before == 'c3e8e3eb9f75c1c36bbd9d089308a323a1dfa122' &&
       github.run_attempt == 1
     runs-on: macos-15
     timeout-minutes: 45
@@ -30,7 +31,7 @@ jobs:
           REVIEW_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          fix=047053a55ee2fcaa4dedcb07c8e77471b2c961a6
+          fix=54335b5703c313d169fc6ac660b3a509256f29ee
           test "$(git rev-parse HEAD^2)" = "$REVIEW_SHA"
           test "$(git rev-parse "$REVIEW_SHA^")" = "$fix"
           git diff --exit-code --quiet "$REVIEW_SHA" HEAD
@@ -39,6 +40,9 @@ jobs:
       - name: Run both UI methods and validate XCTest
         id: native
         run: bash ci/apple.sh ui
+      - name: Observe synthetic task thread using fixed boolean signals
+        if: ${{ !cancelled() && steps.native.outcome != 'skipped' }}
+        run: python3 -B ci/ui/observe_thread.py "$RUNNER_TEMP" 2>"$RUNNER_TEMP/thread-probe.log"
       - name: Verify the actual Debug Simulator products and entry point
         if: ${{ !cancelled() && steps.native.outcome != 'skipped' }}
         run: |
