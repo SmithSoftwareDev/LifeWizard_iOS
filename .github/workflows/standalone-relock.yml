@@ -1,0 +1,84 @@
+name: One synthetic standalone probe
+on:
+  push:
+    branches: [lab/relock-probe-v2]
+
+permissions:
+  contents: read
+
+jobs:
+  isolated:
+    if: >-
+      github.repository == 'SmithSoftwareDev/LifeWizard_iOS' &&
+      github.repository_id == '1503688623' &&
+      github.event.repository.private == false &&
+      github.event.created == true &&
+      github.ref == 'refs/heads/lab/relock-probe-v2' &&
+      github.run_attempt == '1'
+    runs-on: macos-15
+    timeout-minutes: 12
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Require the reviewed source and standard hosted environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_ARCH" = ARM64
+          test "$(git rev-parse HEAD^)" = 57ac3db43c3d84a6f6ae30f767140278008e6f70
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/standalone-relock.yml
+          cd labs/Relock
+          echo '2da74a3c019c68a83e47e403bfb2fda5791043ca534bea992dd0494cf03c84cc  SHA256SUMS' | shasum -a 256 -c -
+          shasum -a 256 -c SHA256SUMS
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version | grep -Fx '26.2'
+      - name: Synthetic controls and unsigned standalone ARM64 inspection
+        working-directory: labs/Relock
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PROTECTION_EVIDENCE_DIR="$RUNNER_TEMP/probe"
+          mkdir -m 700 "$PROTECTION_EVIDENCE_DIR"
+          diagnostics() {
+            python3 - "$1" <<'PY'
+          import re, sys
+          from pathlib import Path
+          data = Path(sys.argv[1]).read_text(errors="replace")
+          for location in sorted(set(re.findall(r'(?:ProtectionLab|ControlTests)\.swift:\d+:\d+: error:', data)))[:10]:
+              print(location)
+          for marker in ["cannot find", "ambiguous", "failed", "cannot convert", "has no member",
+                         "actor-isolated", "cannot infer", "Unexpected", "mismatch", "signature",
+                         "cannot be referenced", "Unexpected path", "unused", "unavailable"]:
+              if marker in data:
+                  print("Stage indicator", marker)
+          PY
+          }
+          if ! bash checks.sh > "$RUNNER_TEMP/checks" 2>&1; then
+            diagnostics "$RUNNER_TEMP/checks"
+            exit 1
+          fi
+          grep -E '^Ran 49 tests in [0-9.]+s$' "$RUNNER_TEMP/checks"
+          grep -Fx 'OK' "$RUNNER_TEMP/checks"
+          if ! bash unsigned-build.sh --device-only > "$RUNNER_TEMP/native" 2>&1; then
+            diagnostics "$RUNNER_TEMP/native"
+            exit 1
+          fi
+          test "$(cat "$PROTECTION_EVIDENCE_DIR/iphoneos-result.txt")" = 0
+          grep -Fx 'arm64: unsigned' "$PROTECTION_EVIDENCE_DIR/iphoneos-signing/slices.txt"
+          git diff --exit-code --quiet
+          cd "$PROTECTION_EVIDENCE_DIR"
+          shasum -a 256 device.zip | tee device.sha256
+      - name: Standalone device files only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: synthetic-unsigned-device
+          path: |
+            ${{ runner.temp }}/probe/device.zip
+            ${{ runner.temp }}/probe/device.sha256
+          if-no-files-found: error
+          retention-days: 1
