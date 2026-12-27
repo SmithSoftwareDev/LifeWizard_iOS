@@ -1,0 +1,26 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 56;
+ objects = {
+  200000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>";};
+  200000000000000000000002 = {isa = PBXBuildFile; fileRef = 200000000000000000000001;};
+  200000000000000000000003 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (200000000000000000000002); runOnlyForDeploymentPostprocessing = 0;};
+  100000000000000000000001 = {isa = PBXProject; attributes = {LastUpgradeCheck = 2620;}; buildConfigurationList = 100000000000000000000009; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base); mainGroup = 100000000000000000000003; productRefGroup = 100000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (100000000000000000000002);};
+  100000000000000000000002 = {isa = PBXNativeTarget; buildConfigurationList = 10000000000000000000000A; buildPhases = (100000000000000000000008, 200000000000000000000003); buildRules = (); dependencies = (); name = ProtectionLab; productName = ProtectionLab; productReference = 100000000000000000000006; productType = "com.apple.product-type.application";};
+  100000000000000000000003 = {isa = PBXGroup; children = (200000000000000000000001, 100000000000000000000005, 100000000000000000000004); sourceTree = "<group>";};
+  100000000000000000000004 = {isa = PBXGroup; children = (100000000000000000000006); name = Products; sourceTree = "<group>";};
+  100000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtectionLab.swift; sourceTree = "<group>";};
+  100000000000000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ProtectionLab.app; sourceTree = BUILT_PRODUCTS_DIR;};
+  100000000000000000000007 = {isa = PBXBuildFile; fileRef = 100000000000000000000005;};
+  100000000000000000000008 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000007); runOnlyForDeploymentPostprocessing = 0;};
+  100000000000000000000009 = {isa = XCConfigurationList; buildConfigurations = (10000000000000000000000B,10000000000000000000000C); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+  10000000000000000000000A = {isa = XCConfigurationList; buildConfigurations = (10000000000000000000000D,10000000000000000000000E); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+  10000000000000000000000B = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 6.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone";}; name = Debug;};
+  10000000000000000000000C = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 6.0;}; name = Release;};
+  10000000000000000000000D = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = org.smithsoftware.protectionlab; PRODUCT_NAME = ProtectionLab; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_CFBundleDisplayName = "Protection Lab 2"; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; TARGETED_DEVICE_FAMILY = 1; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; CODE_SIGN_STYLE = Manual; CODE_SIGNING_ALLOWED = NO; MARKETING_VERSION = 2.0; CURRENT_PROJECT_VERSION = 2;}; name = Debug;};
+  10000000000000000000000E = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = org.smithsoftware.protectionlab; PRODUCT_NAME = ProtectionLab; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_CFBundleDisplayName = "Protection Lab 2"; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; TARGETED_DEVICE_FAMILY = 1; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; CODE_SIGN_STYLE = Manual; CODE_SIGNING_ALLOWED = NO; MARKETING_VERSION = 2.0; CURRENT_PROJECT_VERSION = 2;}; name = Release;};
+ };
+ rootObject = 100000000000000000000001;
+}
